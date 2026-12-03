@@ -7,3 +7,4 @@ node_modules/
 .vscode/
 *.iml
 loadtests/results/*.json
+body.json
