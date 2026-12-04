@@ -1,0 +1,27 @@
+server:
+  port: 8080
+  address: 127.0.0.1
+
+spring:
+  application:
+    name: gateway
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8081/realms/zerotrust}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8081/realms/zerotrust/protocol/openid-connect/certs}
+  cloud:
+    gateway:
+      routes:
+        - id: service-1
+          uri: ${SERVICE_1_URI:http://localhost:8082}
+          predicates:
+            - Path=/service-1/**
+          filters:
+            - StripPrefix=1
+
+gateway:
+  rate-limit:
+    capacity: 20
+    refill-per-second: 10
