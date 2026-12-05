@@ -25,6 +25,7 @@ public class SecurityConfig {
                 .formLogin(ServerHttpSecurity.FormLoginSpec::disable)
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers(HttpMethod.GET, "/service-1/api/health").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/policy/audit").hasAnyRole("AUDITOR", "ADMIN")
                         .pathMatchers("/service-1/api/**").hasAnyRole("USER", "ADMIN", "AUDITOR")
                         .anyExchange().denyAll())
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter())))

@@ -1,6 +1,5 @@
 package edu.galgotias.zerotrust.gateway.ratelimit;
 
-import java.net.InetSocketAddress;
 import java.security.Principal;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
@@ -23,7 +22,7 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        String ip = clientIp(exchange);
+        String ip = ClientIp.of(exchange);
         return exchange.<Principal>getPrincipal()
                 .map(Principal::getName)
                 .defaultIfEmpty("anonymous-" + ip)
@@ -42,13 +41,5 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
     @Override
     public int getOrder() {
         return Ordered.HIGHEST_PRECEDENCE;
-    }
-
-    private String clientIp(ServerWebExchange exchange) {
-        InetSocketAddress address = exchange.getRequest().getRemoteAddress();
-        if (address == null || address.getAddress() == null) {
-            return "unknown";
-        }
-        return address.getAddress().getHostAddress();
     }
 }

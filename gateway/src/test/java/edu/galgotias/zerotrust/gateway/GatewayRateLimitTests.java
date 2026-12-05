@@ -7,6 +7,13 @@ import static org.springframework.security.test.web.reactive.server.SecurityMock
 
 import java.util.ArrayList;
 import java.util.List;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+
+import edu.galgotias.zerotrust.gateway.policy.PolicyClient;
+import edu.galgotias.zerotrust.gateway.policy.PolicyDecision;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import reactor.core.publisher.Mono;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,10 +32,14 @@ class GatewayRateLimitTests {
     @Autowired
     private ApplicationContext context;
 
+    @MockBean
+    private PolicyClient policyClient;
+
     private WebTestClient client;
 
     @BeforeEach
     void setUp() {
+        given(policyClient.decide(any())).willReturn(Mono.just(new PolicyDecision(true, "test")));
         client = WebTestClient.bindToApplicationContext(context)
                 .apply(springSecurity())
                 .configureClient()

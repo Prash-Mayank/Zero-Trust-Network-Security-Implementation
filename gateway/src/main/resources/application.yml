@@ -20,8 +20,18 @@ spring:
             - Path=/service-1/**
           filters:
             - StripPrefix=1
+        - id: policy-audit
+          uri: ${POLICY_URI:http://localhost:8083}
+          predicates:
+            - Path=/policy/audit
+          filters:
+            - StripPrefix=1
 
 gateway:
   rate-limit:
     capacity: 20
     refill-per-second: 10
+
+policy:
+  url: ${POLICY_URI:http://localhost:8083}
+  internal-key: ${POLICY_INTERNAL_KEY:change-me-internal-key}
