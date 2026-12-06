@@ -9,15 +9,13 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./postgres-init:/docker-entrypoint-initdb.d:ro
-    ports:
-      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${KC_DB_USERNAME} -d keycloak"]
       interval: 5s
       timeout: 3s
       retries: 10
     networks:
-      - idp-net
+      - db-net
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
@@ -40,10 +38,63 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      - idp-net
+      - edge-net
+      - app-net
+      - db-net
+
+  service-1:
+    build: ./service-1
+    container_name: zt-service-1
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/zerotrust/protocol/openid-connect/certs
+      JAVA_TOOL_OPTIONS: -Xmx256m
+    networks:
+      - app-net
+
+  policy-service:
+    build: ./policy-service
+    container_name: zt-policy
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      POLICY_DB_URL: jdbc:postgresql://postgres:5432/policy
+      POLICY_DB_USER: ${KC_DB_USERNAME}
+      POLICY_DB_PASSWORD: ${KC_DB_PASSWORD}
+      POLICY_INTERNAL_KEY: ${POLICY_INTERNAL_KEY:?set POLICY_INTERNAL_KEY in .env}
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/zerotrust/protocol/openid-connect/certs
+      JAVA_TOOL_OPTIONS: -Xmx256m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - app-net
+      - db-net
+
+  gateway:
+    build: ./gateway
+    container_name: zt-gateway
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      SERVICE_1_URI: http://service-1:8082
+      POLICY_URI: http://policy-service:8083
+      POLICY_INTERNAL_KEY: ${POLICY_INTERNAL_KEY:?set POLICY_INTERNAL_KEY in .env}
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/zerotrust/protocol/openid-connect/certs
+      JAVA_TOOL_OPTIONS: -Xmx256m
+    ports:
+      - "8080:8080"
+    depends_on:
+      - service-1
+      - policy-service
+    networks:
+      - edge-net
+      - app-net
 
 volumes:
   pgdata:
 
 networks:
-  idp-net:
+  edge-net:
+  app-net:
+    internal: true
+  db-net:
+    internal: true
