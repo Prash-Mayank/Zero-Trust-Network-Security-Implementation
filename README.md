@@ -1,26 +1,12 @@
 # Zero Trust Network Security Implementation (BT0231)
 
-**Capstone Project --- Galgotias University \| Academic Year
-2026--2027**
-
-  ---------------------------------------------------------------------------------------------------
-  Project detail         Information
-  ---------------------- ----------------------------------------------------------------------------
-  Project ID             BT0231
-
-  Team                   Aman Dixit, Mayank Prashar
-
-  Project Guide          Mr. Manish Pandey
-
-  Repository             https://github.com/Prash-Mayank/Zero-Trust-Network-Security-Implementation
-  ---------------------------------------------------------------------------------------------------
-
+------------------------------------------------------------------------
 ## 1. Project Overview
 
 This project demonstrates Zero Trust Network Security using
 identity-based authentication, policy-driven authorization,
-least-privilege access, default-deny security, rate limiting and
-audit-oriented access controls.
+least-privilege access, default-deny security, rate limiting,
+audit-oriented access controls and container network isolation.
 
 **Core principle: Never Trust, Always Verify.**
 
@@ -59,71 +45,101 @@ evaluation, not a production-ready security deployment.
                           database-backed rules   
                           and audit log           
 
-  Phase 5                 Additional Zero Trust   Planned
-                          security enhancements,  
-                          including network       
+  Phase 5                 Containerized           Completed and verified
+                          deployment and network  
                           isolation               
 
   Phase 6                 Baseline login-only     Planned
                           implementation          
 
-  Phase 7                 Security attack         Planned
-                          simulations against     
-                          baseline and Zero Trust 
-                          implementations         
+  Phase 7                 Security attack         Planned; script
+                          simulations against     prepared, full
+                          baseline and Zero Trust comparative execution
+                          implementations         pending
 
   Phase 8                 Load testing and        Planned
                           performance evaluation  
   -----------------------------------------------------------------------
 
-Phases 5--8 are future work. Their results must be recorded only after
-implementation and testing.
+Phases 6--8 remain future work. Their results must be recorded only
+after implementation and testing. The Phase 5 attack-script changes do
+not mean that the complete Phase 7 attack campaign has been executed.
 
 ## 3. Architecture and Technology Stack
 
-  ----------------------------------------------------------------------
-  Component       Technology                      Port Purpose
-  --------------- --------------- -------------------- -----------------
-  Identity        Keycloak 26                     8081 Authentication,
-  provider                                             realm roles and
-                                                       JWT issuance
+  -----------------------------------------------------------------------------
+  Component    Technology     Container port   Host-published Purpose
+                                                         port 
+  ------------ ------------ ---------------- ---------------- -----------------
+  Identity     Keycloak 26              8080             8081 Authentication,
+  provider                                                    realm roles and
+                                                              JWT issuance
 
-  Identity        PostgreSQL 16    Container port 5432 Keycloak
-  database                                             persistence
+  Identity     PostgreSQL               5432             None Keycloak
+  database     16                                             persistence
 
-  Resource        Java 17, Spring                 8082 Protected records
-  service         Boot 3.3.5                           API and
-                                                       independent JWT
-                                                       validation
+  Resource     Java 17,                 8082             None Protected records
+  service      Spring Boot                                    API and
+               3.3.5                                          independent JWT
+                                                              validation
 
-  API Gateway     Spring Cloud                    8080 Token validation,
-                  Gateway, Spring                      routing, rate
-                  Security and                         limiting and
-                  WebFlux                              policy
-                                                       enforcement
+  API Gateway  Spring Cloud             8080             8080 Token validation,
+               Gateway,                                       routing, rate
+               Spring                                         limiting and
+               Security and                                   policy
+               WebFlux                                        enforcement
 
-  Policy Service  Spring Boot                     8083 Policy decisions,
-                  3.3.5, Spring                        rules and audit
-                  Data JPA and                         events
-                  PostgreSQL                           
+  Policy       Spring Boot              8083             None Policy decisions,
+  Service      3.3.5,                                         rules and audit
+               Spring Data                                    events
+               JPA and                                        
+               PostgreSQL                                     
 
-  Policy database PostgreSQL       Container port 5432 Policy rules and
-                                                       audit-event
-                                                       persistence
-  ----------------------------------------------------------------------
+  Policy       PostgreSQL               5432             None Policy rules and
+  database     16                                             audit-event
+                                                              persistence
+  -----------------------------------------------------------------------------
 
-Docker Compose runs the infrastructure containers. Spring Boot
-applications are run locally during development using Maven.
+In the containerized deployment, only the Gateway and Keycloak ports are
+published to the host. Service-1, Policy Service and PostgreSQL are
+reachable only through their configured Docker networks.
+
+### Docker network layout
+
+  -----------------------------------------------------------------------
+  Network                 Connected containers    Purpose
+  ----------------------- ----------------------- -----------------------
+  `edge-net`              Gateway, Keycloak       Edge-facing
+                                                  connectivity for the
+                                                  published application
+                                                  entry points
+
+  `app-net`               Gateway, Keycloak,      Internal application
+                          Service-1, Policy       communication;
+                          Service                 configured as an
+                                                  internal Docker network
+
+  `db-net`                Keycloak, Policy        Internal database
+                          Service, PostgreSQL     connectivity;
+                                                  configured as an
+                                                  internal Docker network
+  -----------------------------------------------------------------------
+
+**Service-1 is not connected to `db-net`.** It therefore has no direct
+network path to PostgreSQL through the Compose network configuration.
+Policy Service connects to PostgreSQL through `db-net`. Keycloak is
+connected to `db-net` for its own persistence.
 
 ### Request flow
 
 1.  A user authenticates with Keycloak and obtains an access token.
-2.  The client sends the token to the API Gateway.
+2.  The client sends the token to the API Gateway on host port `8080`.
 3.  The Gateway validates the JWT and checks applicable access controls.
-4.  The Gateway asks the Policy Service for a policy decision.
+4.  The Gateway asks the Policy Service for a policy decision over the
+    internal application network.
 5.  The Policy Service evaluates database-backed rules and records the
     decision.
-6.  The Gateway forwards an allowed request to Service-1.
+6.  The Gateway forwards an allowed request to Service-1 over `app-net`.
 7.  Service-1 independently validates the token and applies its own
     authorization rules.
 
@@ -140,31 +156,35 @@ Zero-Trust-Network-Security-Implementation/
 ├── .env.example
 ├── .gitignore
 ├── README.md
+├── body.json
 │
-├── keycloak/                 # Realm configuration, roles, users and client
-├── scripts/                  # Helper scripts, including get-token.sh
-├── gateway/                  # Phase 3 and Phase 4 Gateway implementation
-├── policy-service/           # Phase 4 policy engine and audit service
+├── keycloak/                  # Realm configuration, roles, users and client
 ├── postgres-init/             # PostgreSQL initialization scripts
-├── service-1/                # Phase 2 protected resource service
-├── service-2/                # Additional resource service
-├── service-3/                # Additional resource service
-├── baseline/                 # Phase 6 login-only baseline (planned)
-├── attacks/                  # Phase 7 attack simulations (planned)
-├── loadtests/                # Phase 8 load tests (planned)
-└── docs/                     # Diagrams, logs and screenshots
+├── scripts/                   # Helper scripts, including get-token.sh
+├── gateway/                   # Gateway, Dockerfile and .dockerignore
+├── policy-service/             # Policy engine, audit service and Docker files
+├── service-1/                  # Protected resource service and Docker files
+├── service-2/                  # Additional resource service
+├── service-3/                  # Additional resource service
+├── baseline/                   # Phase 6 login-only baseline
+├── attacks/                    # Attack simulation script
+├── loadtests/                  # Phase 8 load tests (planned)
+├── docs/                       # Diagrams, logs and phase documentation
+└── research/                   # Project research material
 ```
 
-Future-phase directories and files may be added as those phases are
-implemented.
+The Phase 5 network-isolation notes are in
+`docs/phase5-network-isolation.md`. The attack runner is
+`attacks/run-attacks.ps1`. The full Phase 7 comparative attack campaign
+remains pending.
 
 ## 5. Prerequisites
 
 Install:
 
--   Docker Desktop
+-   Docker Desktop with Docker Compose
 -   JDK 17 or later
--   Apache Maven
+-   Apache Maven (for local development and test execution)
 -   Git
 -   PowerShell on Windows, or a compatible shell
 -   `curl` / `curl.exe`
@@ -180,18 +200,32 @@ docker --version
 docker compose version
 ```
 
-## 6. Environment Configuration and Infrastructure
+## 6. Environment Configuration and Docker Deployment
 
 ### 6.1 Configure environment
 
-Create a local `.env` file from the example:
+Create a local `.env` file from the example if one does not already
+exist:
 
 ``` powershell
 Copy-Item .env.example .env
 ```
 
-Configure the required variables in `.env`, including
-Keycloak/PostgreSQL credentials used by Compose.
+Configure the required variables in `.env`, including the
+Keycloak/PostgreSQL credentials and a strong `POLICY_INTERNAL_KEY`.
+
+The `.env.example` file contains placeholders only. Replace them with
+local development values in `.env`.
+
+To generate a new internal key in PowerShell:
+
+``` powershell
+$k = [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
+```
+
+Add the generated value as `POLICY_INTERNAL_KEY` in `.env`. Keep it
+private. The same value is supplied to the Gateway and Policy Service by
+Docker Compose.
 
 **Security requirements:**
 
@@ -201,29 +235,50 @@ Keycloak/PostgreSQL credentials used by Compose.
     other secrets.
 -   Use development-only credentials for local testing.
 -   Do not reuse development passwords outside the local environment.
+-   Rotate any internal key that has been exposed or shared outside the
+    intended local environment.
 
-### 6.2 Start infrastructure
+### 6.2 Start the complete containerized stack
 
-From the project root:
+From the project root, ensure that no locally launched Maven services
+are occupying ports `8080`, `8082` or `8083`. Then run:
 
 ``` powershell
-docker compose up -d
+docker compose up -d --build
 docker compose ps
 ```
 
-Check PostgreSQL:
+The first build can take several minutes while Maven dependencies are
+downloaded and the three Java images are built.
 
-``` powershell
-docker exec zt-postgres pg_isready -U keycloak
-```
+The Compose stack starts five containers:
 
-View Keycloak logs:
+-   `zt-gateway`
+-   `zt-keycloak`
+-   `zt-service-1`
+-   `zt-policy`
+-   `zt-postgres`
 
-``` powershell
-docker compose logs -f keycloak
-```
+PostgreSQL has a health check. The application services communicate over
+the configured Docker networks.
 
-### 6.3 Access Keycloak
+### 6.3 Expected host port exposure
+
+In the containerized deployment, `docker compose ps` should show
+published host ports only for:
+
+  Service          Host mapping
+  ---------------- ------------------------
+  Gateway          `8080:8080`
+  Keycloak         `8081:8080`
+  Service-1        No host-published port
+  Policy Service   No host-published port
+  PostgreSQL       No host-published port
+
+PostgreSQL may display `5432/tcp` in container metadata. This does not
+mean that port `5432` is published on the host.
+
+### 6.4 Access Keycloak
 
 -   **Keycloak Admin Console:** http://localhost:8081
 -   **Realm:** `zerotrust`
@@ -236,18 +291,45 @@ The `zerotrust` realm is imported from:
 keycloak/zerotrust-realm.json
 ```
 
-### 6.4 Development test accounts
+### 6.5 Development test accounts
 
   Username   Development password   Role
   ---------- ---------------------- ---------
-  alice      Alice@12345            USER
-  bob        Bob@12345              ADMIN
-  carol      Carol@12345            AUDITOR
+  alice      `Alice@12345`          USER
+  bob        `Bob@12345`            ADMIN
+  carol      `Carol@12345`          AUDITOR
 
 These accounts are for local development and testing only. Do not use
 them in a deployed environment.
 
 Bob's ADMIN account requires TOTP setup at first browser login.
+
+### 6.6 PostgreSQL database initialization
+
+The Compose configuration mounts `postgres-init/` into the PostgreSQL
+initialization directory. On a fresh database volume, the initialization
+scripts create the policy database.
+
+For an existing volume, initialization scripts are not automatically
+rerun. If the `policy` database is missing, create it from inside the
+PostgreSQL container:
+
+``` powershell
+docker exec zt-postgres psql -U keycloak -d keycloak -c "CREATE DATABASE policy;"
+```
+
+Use the `KC_DB_USERNAME` value from `.env` instead of `keycloak` if the
+username was changed. Do not run the command if the database already
+exists.
+
+Verify databases:
+
+``` powershell
+docker exec zt-postgres psql -U keycloak -d keycloak -c "\l"
+```
+
+PostgreSQL is not published on a host port in the Phase 5 containerized
+deployment.
 
 ## 7. Phase 1 --- Identity Infrastructure
 
@@ -298,7 +380,8 @@ After TOTP setup:
 ## 8. Phase 2 --- Service-1 Resource Service
 
 **Technology:** Spring Boot 3.3.5, Java 17\
-**Port:** `8082`
+**Container port:** `8082`\
+**Host access:** Not published in the Phase 5 Docker deployment
 
 Service-1 is a resource server that independently validates Keycloak JWT
 tokens and applies role-based access control.
@@ -316,9 +399,21 @@ tokens and applies role-based access control.
 All other access is denied by default. Records are stored in memory for
 this academic prototype.
 
-### Run Service-1
+### Container configuration
 
-From the project root:
+The Keycloak issuer and JWKS URLs can be supplied through environment
+variables. Docker Compose configures the container to use the internal
+Keycloak service name (`keycloak`) rather than `localhost`.
+
+Docker Compose also sets Service-1's bind address to `0.0.0.0` inside
+the container so it can accept requests from the Gateway over `app-net`.
+This does not publish Service-1's port on the host.
+
+### Local development mode
+
+For local Maven development, run the required infrastructure and
+services in the appropriate local configuration, ensuring ports are
+available:
 
 ``` powershell
 cd service-1
@@ -326,53 +421,14 @@ mvn test
 mvn spring-boot:run
 ```
 
-Service-1 starts on port `8082`.
-
-### Direct Service-1 checks
-
-Without a token:
-
-``` bash
-curl -i http://localhost:8082/api/records
-```
-
-Expected: `401 Unauthorized`.
-
-With a valid token:
-
-``` bash
-curl -i -H "Authorization: Bearer $TOKEN" http://localhost:8082/api/records
-```
-
-Expected: `200 OK`.
-
-Create a record:
-
-``` bash
-curl -i -X POST \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"text":"first note"}' \
-  http://localhost:8082/api/records
-```
-
-Expected: `201 Created`.
-
-Try deleting as Alice:
-
-``` bash
-curl -i -X DELETE \
-  -H "Authorization: Bearer $TOKEN" \
-  http://localhost:8082/api/records/1
-```
-
-Expected: `403 Forbidden`, because Alice has the USER role and cannot
-delete records.
+In local development mode, Service-1 uses its local Keycloak defaults.
+In the Phase 5 container deployment, access to port `8082` from the host
+is intentionally unavailable.
 
 ## 9. Phase 3 --- API Gateway
 
 **Technology:** Spring Cloud Gateway, Spring Security and WebFlux\
-**Port:** `8080`
+**Container and host port:** `8080`
 
 The Gateway acts as the entry point for protected resource services.
 
@@ -387,6 +443,7 @@ The Gateway acts as the entry point for protected resource services.
 -   Per-IP and per-user rate limiting
 -   Bearer-token forwarding to Service-1
 -   Independent JWT validation by Service-1
+-   Policy decision enforcement through the Policy Service
 
 ### Gateway access rules
 
@@ -403,6 +460,12 @@ Protected routes include:
 /service-1/api/records/{id}
 ```
 
+The Gateway also exposes the authorized audit route:
+
+``` text
+GET /policy/audit
+```
+
 Unrecognized routes and unauthorized access are denied by default.
 
 ### Rate limiting
@@ -417,88 +480,26 @@ The Gateway uses token-bucket rate limiting.
 Requests exceeding the available token capacity receive
 `429 Too Many Requests`.
 
-### Run Gateway
+**Docker deployment limitation:** In the containerized setup, the
+Gateway may see the Docker-side client IP rather than each external
+client's original IP. Consequently, per-IP rate limiting can be shared
+across clients that appear with the same Docker-side IP. Per-user rate
+limiting continues to operate. This limitation should be considered when
+interpreting multi-client rate-limit tests and documenting the
+prototype.
 
-``` powershell
-cd gateway
-mvn test
-mvn spring-boot:run
-```
+### Local development mode
 
-Gateway runs at http://localhost:8080.
-
-Keep Keycloak, PostgreSQL and Service-1 running.
-
-### Live Gateway verification
-
-The following checks were performed against the running services:
-
-  Test                            Observed result
-  ------------------------------- -----------------------
-  Request without token           401 Unauthorized
-  Alice GET records               200 OK
-  Alice POST record               201 Created
-  Unauthorized or unknown path    403 Forbidden
-  Requests exceeding rate limit   429 Too Many Requests
-
-A stricter temporary rate-limit configuration was used for live
-verification: the first five requests returned `200`, and subsequent
-requests returned `429`. The normal application defaults remain capacity
-20 and refill 10 requests/second.
-
-Example PowerShell checks:
-
-``` powershell
-$r = Invoke-RestMethod -Method Post `
-  -Uri http://localhost:8081/realms/zerotrust/protocol/openid-connect/token `
-  -Body @{
-    client_id='zt-client'
-    grant_type='password'
-    username='alice'
-    password='Alice@12345'
-  }
-
-$t = $r.access_token
-
-# No token: expected 401
-curl.exe -i http://localhost:8080/service-1/api/records
-
-# Alice GET: expected 200
-curl.exe -i -H "Authorization: Bearer $t" `
-  http://localhost:8080/service-1/api/records
-
-# Alice POST: expected 201
-Set-Content body.json '{"text":"via gateway"}'
-curl.exe -i -X POST `
-  -H "Authorization: Bearer $t" `
-  -H "Content-Type: application/json" `
-  -d "@body.json" `
-  http://localhost:8080/service-1/api/records
-
-# Unknown path: expected 403
-curl.exe -i -H "Authorization: Bearer $t" `
-  http://localhost:8080/other
-```
-
-Rate-limit check:
-
-``` powershell
-1..30 | ForEach-Object {
-  (curl.exe -s -o NUL -w "%{http_code}" `
-    -H "Authorization: Bearer $t" `
-    http://localhost:8080/service-1/api/records)
-  " "
-}
-```
-
-**Network-isolation note:** Service-1 on port `8082` remains directly
-reachable on the host until the planned network-isolation work is
-implemented.
+The Gateway can also be run locally for development when its
+dependencies are running and the required environment variables are
+configured. In the Phase 5 containerized deployment, Docker Compose
+builds and runs the Gateway and its dependencies together.
 
 ## 10. Phase 4 --- Policy Service and Audit Log
 
 **Technology:** Spring Boot 3.3.5, Spring Data JPA and PostgreSQL\
-**Port:** `8083`
+**Container port:** `8083`\
+**Host access:** Not published in the Phase 5 Docker deployment
 
 Phase 4 adds a separate policy decision service. The Gateway consults
 this service before forwarding protected requests.
@@ -527,7 +528,9 @@ The response contains an allow/deny decision and a reason.
 
 The endpoint requires the `X-Internal-Key` header. Its value must match
 `POLICY_INTERNAL_KEY` configured for both the Policy Service and
-Gateway. Only the Gateway should call this internal endpoint.
+Gateway. Only the Gateway should call this internal endpoint. In the
+Phase 5 deployment, the Policy Service port is not published to the
+host.
 
 ### Policy rules
 
@@ -549,170 +552,32 @@ Recorded fields include timestamp, subject, roles, HTTP method, request
 path, IP address, allow/deny result and decision reason. Access tokens
 and passwords are not stored in audit events.
 
-The Gateway exposes:
-
-``` text
-GET /policy/audit
-```
-
-Only AUDITOR and ADMIN roles may read the audit log. To filter denied
-events:
+Only AUDITOR and ADMIN roles may read the audit log through the Gateway.
+To filter denied events:
 
 ``` text
 GET /policy/audit?allowed=false
 ```
 
-### One-time database setup
+### Verified Phase 4 integration results
 
-The PostgreSQL container publishes port `5432` on `127.0.0.1`. A fresh
-volume can create the `policy` database through the initialization
-configuration.
+  -----------------------------------------------------------------------
+  Test                                 Expected                  Observed
+  ------------------- ------------------------- -------------------------
+  Alice GET records                         200                       200
 
-For an existing volume, create the database manually if it does not
-already exist:
+  Alice DELETE                              403                       403
+  records                                       
 
-``` powershell
-docker exec zt-postgres psql -U keycloak -d keycloak -c "CREATE DATABASE policy;"
-```
+  Alice access to                           403                       403
+  audit endpoint                                
 
-Use the `KC_DB_USERNAME` value from `.env` instead of `keycloak` if the
-username was changed. If the database already exists, do not create it
-again.
+  Carol access to              Audit event list Audit event list returned
+  audit endpoint                                
 
-Verify:
-
-``` powershell
-docker exec zt-postgres psql -U keycloak -d keycloak -c "\l"
-```
-
-### Run Policy Service
-
-``` powershell
-cd policy-service
-mvn test
-```
-
-Set the database password from `.env` and generate a strong internal
-key. Do not commit or publish either value.
-
-``` powershell
-$line = Get-Content ..\.env |
-  Where-Object { $_ -match '^KC_DB_PASSWORD=' } |
-  Select-Object -First 1
-
-if (-not $line) {
-  throw "KC_DB_PASSWORD not found in .env"
-}
-
-$env:POLICY_DB_PASSWORD = ($line -replace '^KC_DB_PASSWORD=', '').Trim().Trim('"').Trim("'")
-$env:POLICY_INTERNAL_KEY = [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
-```
-
-Keep the generated key available privately for the Gateway terminal.
-Start the Policy Service:
-
-``` powershell
-mvn spring-boot:run
-```
-
-Wait for the startup message indicating that `PolicyServiceApplication`
-has started.
-
-### Run Gateway with the same internal key
-
-Open another PowerShell terminal:
-
-``` powershell
-cd gateway
-$env:POLICY_INTERNAL_KEY = "PASTE_THE_SAME_LOCALLY_GENERATED_KEY"
-mvn spring-boot:run
-```
-
-The internal key must match exactly. If the key changes, restart both
-applications with the matching value.
-
-### Phase 4 live integration checks
-
-With Keycloak, PostgreSQL, Service-1, Policy Service and Gateway
-running, obtain Alice's token:
-
-``` powershell
-$r = Invoke-RestMethod -Method Post `
-  -Uri http://localhost:8081/realms/zerotrust/protocol/openid-connect/token `
-  -Body @{
-    client_id='zt-client'
-    grant_type='password'
-    username='alice'
-    password='Alice@12345'
-  }
-
-$t = $r.access_token
-```
-
-Alice GET records --- expected `200 OK`:
-
-``` powershell
-curl.exe -i -H "Authorization: Bearer $t" `
-  http://localhost:8080/service-1/api/records
-```
-
-Alice DELETE --- expected `403 Forbidden`:
-
-``` powershell
-curl.exe -i -X DELETE `
-  -H "Authorization: Bearer $t" `
-  http://localhost:8080/service-1/api/records/1
-```
-
-Alice audit access --- expected `403 Forbidden`:
-
-``` powershell
-curl.exe -i -H "Authorization: Bearer $t" `
-  http://localhost:8080/policy/audit
-```
-
-Obtain Carol's AUDITOR token and read the audit log:
-
-``` powershell
-$c = (Invoke-RestMethod -Method Post `
-  -Uri http://localhost:8081/realms/zerotrust/protocol/openid-connect/token `
-  -Body @{
-    client_id='zt-client'
-    grant_type='password'
-    username='carol'
-    password='Carol@12345'
-  }).access_token
-
-curl.exe -i -H "Authorization: Bearer $c" `
-  http://localhost:8080/policy/audit
-```
-
-Filter denied events:
-
-``` powershell
-curl.exe -i -H "Authorization: Bearer $c" `
-  "http://localhost:8080/policy/audit?allowed=false"
-```
-
-### Verified Phase 4 results
-
-  ---------------------------------------------------------------------
-  Test                                Expected                 Observed
-  ------------------- ------------------------ ------------------------
-  Alice GET records                        200                      200
-
-  Alice DELETE                             403                      403
-  records                                      
-
-  Alice access to                          403                      403
-  audit endpoint                               
-
-  Carol access to             Audit event list         Audit event list
-  audit endpoint                                               returned
-
-  Policy Service                           403                      403
-  unavailable                                  
-  ---------------------------------------------------------------------
+  Policy Service                            403                       403
+  unavailable                                   
+  -----------------------------------------------------------------------
 
 The audit response included Alice's allowed GET, Alice's denied DELETE
 and Carol's allowed audit read. Event timestamps were returned in UTC.
@@ -722,9 +587,149 @@ confirming that Alice's protected GET was denied with `403 Forbidden`.
 Afterward, the Policy Service was restarted and Alice's GET returned
 `200 OK` again.
 
-## 11. Automated Test Results
+## 11. Phase 5 --- Containerized Deployment and Network Isolation
 
-The following Maven test suites were executed successfully:
+Phase 5 packages the three Java applications as Docker images and runs
+the complete stack through Docker Compose. It also removes
+host-published ports from Service-1, Policy Service and PostgreSQL.
+
+### Implemented features
+
+-   Dockerfiles for Gateway, Service-1 and Policy Service.
+-   Multi-stage Maven builds using Java 17.
+-   Lightweight Java 17 JRE runtime images.
+-   Application processes run as a non-root user (`app`, UID `1001`).
+-   `.dockerignore` files exclude Maven `target/`, IDE files and logs
+    from build contexts.
+-   Docker Compose builds and starts the complete five-container stack.
+-   Three Docker networks: `edge-net`, `app-net` and `db-net`.
+-   `app-net` and `db-net` are configured as internal Docker networks.
+-   Only Gateway (`8080`) and Keycloak (`8081` on the host) are
+    published.
+-   Service-1 is connected to `app-net`, not `db-net`.
+-   Policy Service is connected to `app-net` and `db-net`.
+-   PostgreSQL is connected to `db-net` and has no host-published port.
+-   Service-1's Keycloak issuer/JWKS configuration supports the internal
+    Docker Keycloak hostname.
+-   A11/A12 isolation handling in the attack script treats curl
+    connection code `000` as `BLOCKED`.
+
+### Network isolation design
+
+  Container        Networks                          Published host port
+  ---------------- --------------------------------- ---------------------
+  `zt-gateway`     `edge-net`, `app-net`             `8080`
+  `zt-keycloak`    `edge-net`, `app-net`, `db-net`   `8081`
+  `zt-service-1`   `app-net`                         None
+  `zt-policy`      `app-net`, `db-net`               None
+  `zt-postgres`    `db-net`                          None
+
+Service-1 is not attached to `db-net`, so it has no direct network path
+to PostgreSQL through the Compose network configuration. The Policy
+Service is the application component connected to the policy database.
+
+### Build and start
+
+From the project root, ensure that locally launched Maven processes are
+not occupying ports `8080`, `8082` or `8083`. Configure the required
+`.env` variables, including a newly generated `POLICY_INTERNAL_KEY`,
+then run:
+
+``` powershell
+docker compose up -d --build
+docker compose ps
+```
+
+### Phase 5 observed deployment results
+
+The Docker build completed successfully for all three Java images. All
+five containers started, and PostgreSQL reported `healthy`.
+
+The observed `docker compose ps` output showed:
+
+-   Gateway published on host port `8080`.
+-   Keycloak published on host port `8081`.
+-   Service-1 had no host-published port.
+-   Policy Service had no host-published port.
+-   PostgreSQL had no host-published port; its container port was shown
+    as `5432/tcp`.
+
+### Host isolation checks
+
+The following commands were run from the host:
+
+``` powershell
+curl.exe -i http://localhost:8082/api/health
+curl.exe -i http://localhost:8083/internal/decide
+```
+
+**Observed:** Both commands returned curl error 7 (`Failed to connect` /
+connection refused). This confirms that these two service ports were not
+reachable through host port mappings in the tested deployment.
+
+### Gateway access and authorization checks
+
+An Alice access token was obtained from Keycloak, then used for the
+following request:
+
+``` powershell
+curl.exe -i -H "Authorization: Bearer $t" `
+  http://localhost:8080/service-1/api/records
+```
+
+**Observed:** `HTTP/1.1 200 OK`, with response body `[]`.
+
+Alice's DELETE request was also tested:
+
+``` powershell
+curl.exe -i -X DELETE `
+  -H "Authorization: Bearer $t" `
+  http://localhost:8080/service-1/api/records/1
+```
+
+**Observed:** `HTTP/1.1 403 Forbidden`.
+
+The empty GET response indicates that the request succeeded but no
+records were returned in that response.
+
+### Phase 5 verification summary
+
+  -----------------------------------------------------------------------
+  Check                               Observed result
+  ----------------------------------- -----------------------------------
+  Gateway, Service-1 and Policy       Built successfully
+  Service images                      
+
+  Five Compose containers             Running
+
+  PostgreSQL health check             Healthy
+
+  Host-published application ports    Gateway `8080`, Keycloak `8081`
+                                      only
+
+  Direct host access to Service-1     Connection refused
+  `8082`                              
+
+  Direct host access to Policy        Connection refused
+  Service `8083`                      
+
+  Alice GET through Gateway           `200 OK`
+
+  Alice DELETE through Gateway        `403 Forbidden`
+  -----------------------------------------------------------------------
+
+The A11/A12 attack-script logic was reviewed and updated so a curl
+connection code of `000` is classified as `BLOCKED` for those isolation
+checks. The complete Phase 7 comparative attack campaign has not yet
+been recorded as executed.
+
+Detailed Phase 5 notes are available in
+`docs/phase5-network-isolation.md`.
+
+## 12. Automated Test Results
+
+The following Maven test suites were executed successfully during Phase
+4:
 
   Module             Tests run   Failures   Errors   Skipped Result
   ---------------- ----------- ---------- -------- --------- ---------------
@@ -746,10 +751,13 @@ cd ..\gateway
 mvn test
 ```
 
-These counts represent the recorded Phase 4 test runs. Run the suites
-again after making code changes.
+These counts represent the recorded Phase 4 test runs. The Phase 5
+Docker image build used `-DskipTests`; the Phase 5 results above are
+deployment and live connectivity checks, not a new 46-test execution.
 
-## 12. Development and Security Notes
+Run the suites again after making code changes.
+
+## 13. Development and Security Notes
 
 -   Development passwords must not be reused outside the local
     environment.
@@ -767,11 +775,18 @@ again after making code changes.
     Policy Service and Gateway.
 -   Rotate any internal key that has been exposed or shared outside the
     intended local environment.
--   Do not describe planned network isolation, baseline comparisons,
-    attack simulations or load-test results as completed until evidence
-    has been collected.
+-   In the Docker deployment, per-IP rate limiting may be shared across
+    clients if the Gateway observes the same Docker-side client IP.
+    Per-user rate limiting continues to operate.
+-   Host-port isolation tests confirm that Service-1 and Policy Service
+    were not reachable through host ports `8082` and `8083` in the
+    tested Compose deployment. They do not, by themselves, prove every
+    possible network-security property.
+-   Do not describe the baseline comparison, full attack campaign or
+    load-test results as completed until their implementation and
+    evidence have been collected.
 
-## 13. Stop the Infrastructure
+## 14. Stop the Infrastructure
 
 From the project root:
 
@@ -790,40 +805,42 @@ docker compose down -v
 
 Use it only when you intentionally want to reset the local database.
 
-## 14. Git Versioning and Milestones
+## 15. Git Versioning and Milestones
 
 The project uses Git for source control and milestone tracking.
 
-### Phase 3 stable checkpoint
+  -----------------------------------------------------------------------
+  Milestone         Commit            Tag               GitHub status
+  ----------------- ----------------- ----------------- -----------------
+  Phase 3 --- API   `94f1b6a`         `phase-3-done`    Pushed
+  Gateway                                               
 
-  Item     Value
-  -------- -----------------------------
-  Commit   `94f1b6a`
-  Tag      `phase-3-done`
-  Status   Previously pushed to GitHub
+  Phase 4 ---       `34b754d`         `phase-4-done`    Tag pushed;
+  Policy Service                                        implementation
+  implementation                                        included in
+                                                        merged `main`
 
-### Phase 4 implementation checkpoint
+  Phase 4 README    `b6234d2`         ---               Pushed
+  integration merge                                     
 
-  ---------------------------------------------------------------------------------
-  Item                        Value
-  --------------------------- -----------------------------------------------------
-  Commit                      `34b754d`
+  Phase 5 ---       `9d36326`         `phase-5-done`    Pushed
+  Containerized                                         
+  deployment and                                        
+  network isolation                                     
+  -----------------------------------------------------------------------
 
-  Commit message              `add policy service with rules table and audit log`
+The latest verified `main` commit is:
 
-  Tag                         `phase-4-done`
+``` text
+9d36326 add containerized deployment with network isolation
+```
 
-  Local implementation        Committed
+The final Git verification reported:
 
-  Tag status                  Pushed to GitHub
-
-  Main branch synchronization Local and remote `main` had diverged; README merge
-                              was being resolved when this document was prepared
-  ---------------------------------------------------------------------------------
-
-The Phase 4 tag identifies the implementation commit. Do not assume the
-Phase 4 commit has been pushed to remote `main` until a successful
-`git push` is confirmed.
+-   Local `main` matched `origin/main`.
+-   Working tree was clean.
+-   `phase-3-done`, `phase-4-done` and `phase-5-done` were created and
+    pushed to GitHub.
 
 ### Repository
 
