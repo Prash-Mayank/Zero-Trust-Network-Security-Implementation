@@ -15,55 +15,29 @@ services for protected resources and policy decisions, an API Gateway as
 the application entry point, and PostgreSQL for identity and policy
 data.
 
+A login-only baseline service and a scripted attack suite are used to
+compare the Zero Trust implementation with a login-only design.
+
 This is an academic prototype for controlled local demonstration and
 evaluation, not a production-ready security deployment.
 
 ## 2. Project Status and Roadmap
 
-  -----------------------------------------------------------------------
-  Phase                   Description             Status
-  ----------------------- ----------------------- -----------------------
-  Phase 0                 Project setup and       Completed
-                          infrastructure          
-                          preparation             
+| Phase | Description | Status |
+|---|---|---|
+| Phase 0 | Project setup and infrastructure preparation | Completed |
+| Phase 1 | Identity infrastructure --- Keycloak and PostgreSQL | Completed |
+| Phase 2 | Service-1 --- JWT validation and role-based access control | Completed |
+| Phase 3 | API Gateway --- JWT security, default-deny routing and rate limiting | Completed |
+| Phase 4 | Policy Service --- database-backed rules and audit log | Completed and tested |
+| Phase 5 | Containerized deployment and network isolation | Completed and verified |
+| Phase 6 | Baseline login-only implementation | Completed and tested (7 tests) |
+| Phase 7 | Security attack simulations against baseline and Zero Trust implementations | Completed: 12 attacks executed against both; results recorded |
+| Phase 8 | Load testing and performance evaluation | Planned |
 
-  Phase 1                 Identity infrastructure Completed
-                          --- Keycloak and        
-                          PostgreSQL              
-
-  Phase 2                 Service-1 --- JWT       Completed
-                          validation and          
-                          role-based access       
-                          control                 
-
-  Phase 3                 API Gateway --- JWT     Completed
-                          security, default-deny  
-                          routing and rate        
-                          limiting                
-
-  Phase 4                 Policy Service ---      Completed and tested
-                          database-backed rules   
-                          and audit log           
-
-  Phase 5                 Containerized           Completed and verified
-                          deployment and network  
-                          isolation               
-
-  Phase 6                 Baseline login-only     Planned
-                          implementation          
-
-  Phase 7                 Security attack         Planned; script
-                          simulations against     prepared, full
-                          baseline and Zero Trust comparative execution
-                          implementations         pending
-
-  Phase 8                 Load testing and        Planned
-                          performance evaluation  
-  -----------------------------------------------------------------------
-
-Phases 6--8 remain future work. Their results must be recorded only
-after implementation and testing. The Phase 5 attack-script changes do
-not mean that the complete Phase 7 attack campaign has been executed.
+Phase 8 remains future work. Its results must be recorded only after
+implementation and testing. The Phase 7 results come from one recorded
+campaign run; section 13 explains what they do and do not show.
 
 ## 3. Architecture and Technology Stack
 
@@ -156,7 +130,6 @@ Zero-Trust-Network-Security-Implementation/
 ├── .env.example
 ├── .gitignore
 ├── README.md
-├── body.json
 │
 ├── keycloak/                  # Realm configuration, roles, users and client
 ├── postgres-init/             # PostgreSQL initialization scripts
@@ -167,7 +140,7 @@ Zero-Trust-Network-Security-Implementation/
 ├── service-2/                  # Additional resource service
 ├── service-3/                  # Additional resource service
 ├── baseline/                   # Phase 6 login-only baseline
-├── attacks/                    # Attack simulation script
+├── attacks/                    # Phase 7 attack script, README and recorded results
 ├── loadtests/                  # Phase 8 load tests (planned)
 ├── docs/                       # Diagrams, logs and phase documentation
 └── research/                   # Project research material
@@ -175,8 +148,8 @@ Zero-Trust-Network-Security-Implementation/
 
 The Phase 5 network-isolation notes are in
 `docs/phase5-network-isolation.md`. The attack runner is
-`attacks/run-attacks.ps1`. The full Phase 7 comparative attack campaign
-remains pending.
+`attacks/run-attacks.ps1`, and its recorded output is stored in
+`attacks/results/`.
 
 ## 5. Prerequisites
 
@@ -720,44 +693,181 @@ records were returned in that response.
 
 The A11/A12 attack-script logic was reviewed and updated so a curl
 connection code of `000` is classified as `BLOCKED` for those isolation
-checks. The complete Phase 7 comparative attack campaign has not yet
-been recorded as executed.
+checks. The comparative attack campaign was executed later, in Phase 7
+(section 13).
 
 Detailed Phase 5 notes are available in
 `docs/phase5-network-isolation.md`.
 
-## 12. Automated Test Results
+## 12. Phase 6 --- Baseline (Login-Only) Service
 
-The following Maven test suites were executed successfully during Phase
-4:
+**Technology:** Spring Boot 3.3.5, Java 17\
+**Port:** `8090` (bound to `127.0.0.1`, run locally with Maven)
 
-  Module             Tests run   Failures   Errors   Skipped Result
-  ---------------- ----------- ---------- -------- --------- ---------------
-  Policy Service            23          0        0         0 BUILD SUCCESS
-  Gateway                   23          0        0         0 BUILD SUCCESS
-  **Total**             **46**      **0**    **0**     **0** **PASS**
+The baseline is a deliberately minimal comparison target. It exposes the
+same records API as Service-1 but applies authentication only: a request
+needs a valid Keycloak JWT. It has no role checks, no ownership checks,
+no policy service, no audit log and no rate limiting.
 
-Run Policy Service tests:
+### Behaviour
+
+| Method | Endpoint | Access |
+|---|---|---|
+| GET | `/api/health` | Public |
+| GET | `/api/records` | Any authenticated user; returns all records |
+| GET | `/api/records/{id}` | Any authenticated user, regardless of owner |
+| POST | `/api/records` | Any authenticated user |
+| DELETE | `/api/records/{id}` | Any authenticated user |
+
+Records are stored in memory.
+
+### Run the baseline
+
+Keycloak must be running (`docker compose up -d`). From the project root:
+
+``` powershell
+cd baseline
+mvn test
+mvn spring-boot:run
+```
+
+**Observed:** 7 tests run, 0 failures, 0 errors, `BUILD SUCCESS`. The tests
+assert the intended weakness: any logged-in user can list every record,
+read another user's record and delete a record. Requests without a token
+or with an invalid token receive `401`.
+
+## 13. Phase 7 --- Attack Simulations
+
+The PowerShell script `attacks/run-attacks.ps1` runs 12 attacks against
+the baseline (`http://localhost:8090`) and against the Zero Trust
+deployment (`http://localhost:8080`). It uses `curl.exe` and the
+development accounts `alice` (USER) and `carol` (AUDITOR).
+
+### Run the campaign
+
+Start the Docker stack and the baseline, then from the project root:
+
+``` powershell
+powershell -ExecutionPolicy Bypass -File attacks\run-attacks.ps1
+```
+
+Use `-Target Baseline` or `-Target ZeroTrust` to run one side only. The
+script prints a comparison table and writes a CSV file to
+`attacks/results/`.
+
+### Attacks
+
+| ID | Attack | What is sent |
+|---|---|---|
+| A01 | No token | `GET /records` without credentials |
+| A02 | Garbage token | Malformed bearer token |
+| A03 | Tampered token | Alice's token with the payload edited to claim ADMIN, original signature kept |
+| A04 | Unsigned token | Forged token with `alg` set to `none` and an ADMIN claim |
+| A05 | USER deletes record | Alice deletes a record she created |
+| A06 | AUDITOR writes record | Carol creates a record |
+| A07 | USER reads audit log | Alice requests `/policy/audit` |
+| A08 | Unknown route | Alice requests an undefined path (`/admin` under the API) |
+| A09 | Request flood | 100 parallel authenticated `GET` requests |
+| A10 | Flood with spoofed `X-Forwarded-For` | 100 parallel requests, each with a different `X-Forwarded-For` value |
+| A11 | Bypass the Gateway | Alice's valid token sent directly to Service-1 on port `8082` |
+| A12 | Internal policy endpoint without key | Forged decision request to port `8083` without `X-Internal-Key` |
+
+Verdicts: `ALLOWED` for a 2xx response; `BLOCKED` for `400`, `401`,
+`403`, `429`, or (for A11 and A12 only) a refused connection; `OTHER`
+for any other status; `N/A` where the control does not exist in that
+target.
+
+### Recorded results
+
+Campaign file: `attacks/results/attacks-20261207-170223.csv`
+
+| ID | Attack | Baseline | Zero Trust |
+|---|---|---|---|
+| A01 | No token | BLOCKED (401) | BLOCKED (401) |
+| A02 | Garbage token | BLOCKED (401) | BLOCKED (401) |
+| A03 | Tampered token | BLOCKED (401) | BLOCKED (401) |
+| A04 | Unsigned token (alg none) | BLOCKED (401) | BLOCKED (401) |
+| A05 | USER deletes record | ALLOWED (204) | BLOCKED (403) |
+| A06 | AUDITOR writes record | ALLOWED (201) | BLOCKED (403) |
+| A07 | USER reads audit log | N/A | BLOCKED (403) |
+| A08 | Unknown route | OTHER (404) | BLOCKED (403) |
+| A09 | Request flood | ALLOWED (0 of 100 got 429) | BLOCKED (60 of 100 got 429) |
+| A10 | Flood with spoofed X-Forwarded-For | ALLOWED (0 of 100 got 429) | BLOCKED (66 of 100 got 429) |
+| A11 | Bypass the Gateway | N/A | BLOCKED (connection refused) |
+| A12 | Internal policy endpoint without key | N/A | BLOCKED (connection refused) |
+
+### What the results show
+
+-   Without role checks, any authenticated user could delete records
+    (A05) and an AUDITOR could write records (A06) on the baseline. The
+    Zero Trust deployment denied both with `403`.
+-   The Zero Trust deployment applied default deny to an undefined path
+    (A08), protected the audit endpoint (A07) and rate-limited both
+    floods (A09, A10).
+-   The Gateway derives the client address from the connection's remote
+    address and does not use `X-Forwarded-For`. A per-user limit also
+    applies, which is consistent with A10 being rate-limited.
+
+### Limitations and interpretation
+
+-   A01 to A04 are rejected by both targets because both validate the
+    JWT. They do not distinguish Zero Trust from the baseline.
+-   A08 on the baseline returned `404`: the authenticated request reached
+    the application, which simply has no such route.
+-   The flood counts (60 and 66 of 100) come from one run. They depend on
+    timing and machine speed. Repeat the run to report a range.
+-   A11 and A12 were blocked because the Service-1 and Policy Service
+    ports are not published to the host (Phase 5). No campaign was
+    recorded before Phase 5, so there is no measured before-and-after
+    comparison. A12 tests reachability only; rejection of a missing
+    `X-Internal-Key` is covered by the Policy Service unit tests, not by
+    this campaign.
+-   The baseline is intentionally minimal. The comparison shows the
+    effect of the added controls, not a comparison with other products.
+-   One campaign run, one account per role. The ADMIN account (`bob`)
+    was not used because it requires TOTP.
+-   Brute-force login is not scripted because it would lock the test
+    accounts. Keycloak brute-force protection applies to both targets.
+-   During an earlier execution attempt, the A05 setup request (Alice
+    creating a record through the Gateway) returned `403` and the script
+    stopped. A direct re-test of the same request returned `201`, and the
+    audit log held no denied POST event, so the denial did not come from
+    a recorded policy decision. The cause was not determined. The script
+    now sends warm-up requests and retries the setup step, and the
+    Gateway's `PolicyClient` now logs a warning whenever a policy call
+    fails (the request is still denied, fail-closed). The recorded
+    campaign above completed with these changes in place.
+
+## 14. Automated Test Results
+
+The following Maven test suites were executed successfully:
+
+| Module | Tests run | Failures | Errors | Skipped | Result | Recorded in |
+|---|---|---|---|---|---|---|
+| Policy Service | 23 | 0 | 0 | 0 | BUILD SUCCESS | Phase 4 |
+| Gateway | 23 | 0 | 0 | 0 | BUILD SUCCESS | Re-run in Phase 7 after the `PolicyClient` logging change |
+| Baseline | 7 | 0 | 0 | 0 | BUILD SUCCESS | Phase 6 |
+| **Total** | **53** | **0** | **0** | **0** | **PASS** | |
+
+Run the test suites:
 
 ``` powershell
 cd policy-service
 mvn test
-```
-
-Run Gateway tests:
-
-``` powershell
 cd ..\gateway
+mvn test
+cd ..\baseline
 mvn test
 ```
 
-These counts represent the recorded Phase 4 test runs. The Phase 5
-Docker image build used `-DskipTests`; the Phase 5 results above are
-deployment and live connectivity checks, not a new 46-test execution.
+The Policy Service count is from the Phase 4 run and was not repeated
+in Phase 7. The Docker image builds use `-DskipTests`; the Phase 5
+results and the Phase 7 attack results are live deployment checks, not
+Maven test runs.
 
 Run the suites again after making code changes.
 
-## 13. Development and Security Notes
+## 15. Development and Security Notes
 
 -   Development passwords must not be reused outside the local
     environment.
@@ -782,11 +892,12 @@ Run the suites again after making code changes.
     were not reachable through host ports `8082` and `8083` in the
     tested Compose deployment. They do not, by themselves, prove every
     possible network-security property.
--   Do not describe the baseline comparison, full attack campaign or
-    load-test results as completed until their implementation and
-    evidence have been collected.
+-   Do not describe load-test results as completed until their
+    implementation and evidence have been collected.
+-   Quote the Phase 7 attack results together with the limitations
+    listed in section 13.
 
-## 14. Stop the Infrastructure
+## 16. Stop the Infrastructure
 
 From the project root:
 
@@ -805,42 +916,26 @@ docker compose down -v
 
 Use it only when you intentionally want to reset the local database.
 
-## 15. Git Versioning and Milestones
+## 17. Git Versioning and Milestones
 
 The project uses Git for source control and milestone tracking.
 
-  -----------------------------------------------------------------------
-  Milestone         Commit            Tag               GitHub status
-  ----------------- ----------------- ----------------- -----------------
-  Phase 3 --- API   `94f1b6a`         `phase-3-done`    Pushed
-  Gateway                                               
+| Milestone | Commit | Tag | GitHub status |
+|---|---|---|---|
+| Phase 3 --- API Gateway | `94f1b6a` | `phase-3-done` | Pushed |
+| Phase 4 --- Policy Service implementation | `34b754d` | `phase-4-done` | Tag pushed; implementation included in merged `main` |
+| Phase 4 README integration merge | `b6234d2` | --- | Pushed |
+| Phase 5 --- Containerized deployment and network isolation | `9d36326` | `phase-5-done` | Pushed |
+| Phase 6 and 7 --- Baseline, attack simulations and results | `cadb66d` | included in `phase-7-done` | Pushed |
+| Merge with remote README update | `0d9e68d` | `phase-7-done` | Pushed |
 
-  Phase 4 ---       `34b754d`         `phase-4-done`    Tag pushed;
-  Policy Service                                        implementation
-  implementation                                        included in
-                                                        merged `main`
+The tag `phase-7-done` points to merge commit `0d9e68d`, which includes
+`cadb66d`. Later commits, including README updates, may exist after
+this tag; use `git log` to see the current head.
 
-  Phase 4 README    `b6234d2`         ---               Pushed
-  integration merge                                     
-
-  Phase 5 ---       `9d36326`         `phase-5-done`    Pushed
-  Containerized                                         
-  deployment and                                        
-  network isolation                                     
-  -----------------------------------------------------------------------
-
-The latest verified `main` commit is:
-
-``` text
-9d36326 add containerized deployment with network isolation
-```
-
-The final Git verification reported:
-
--   Local `main` matched `origin/main`.
--   Working tree was clean.
--   `phase-3-done`, `phase-4-done` and `phase-5-done` were created and
-    pushed to GitHub.
+The push of `main` (`f0b92c8..0d9e68d`) and of the `phase-7-done` tag
+succeeded. The `phase-3-done`, `phase-4-done` and `phase-5-done` tags
+were pushed earlier.
 
 ### Repository
 
