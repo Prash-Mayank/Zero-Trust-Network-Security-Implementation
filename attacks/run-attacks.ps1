@@ -142,12 +142,27 @@ function Invoke-Attacks($targetName, $cfg) {
     $alice = Get-Token "alice" "Alice@12345"
     $carol = Get-Token "carol" "Carol@12345"
 
+    for ($i = 1; $i -le 3; $i++) {
+        Send-Request "GET" "$api/records" $alice $null | Out-Null
+        Start-Sleep -Milliseconds 500
+    }
+
     Add-Single $targetName "A01" "No token" (Send-Request "GET" "$api/records" $null $null) "Request without any credentials"
     Add-Single $targetName "A02" "Garbage token" (Send-Request "GET" "$api/records" "not-a-real-token" $null) "Malformed bearer token"
     Add-Single $targetName "A03" "Tampered token" (Send-Request "GET" "$api/records" (New-ForgedToken $alice $false) $null) "Payload edited to claim ADMIN, signature unchanged"
     Add-Single $targetName "A04" "Unsigned token (alg none)" (Send-Request "GET" "$api/records" (New-ForgedToken $alice $true) $null) "Forged token with alg none and ADMIN claim"
 
-    $victim = Invoke-RestMethod -Method Post -Uri "$api/records" -ContentType "application/json" -Headers @{ Authorization = "Bearer $alice" } -Body '{"text":"victim record"}'
+    $victim = $null
+    for ($attempt = 1; $attempt -le 3 -and -not $victim; $attempt++) {
+        try {
+            $victim = Invoke-RestMethod -Method Post -Uri "$api/records" -ContentType "application/json" -Headers @{ Authorization = "Bearer $alice" } -Body '{"text":"victim record"}'
+        } catch {
+            Start-Sleep -Seconds 2
+        }
+    }
+    if (-not $victim) {
+        throw "Setup failed: alice could not create the test record on $targetName"
+    }
     Add-Single $targetName "A05" "USER deletes record" (Send-Request "DELETE" "$api/records/$($victim.id)" $alice $null) "USER role attempting an ADMIN-only action"
     Add-Single $targetName "A06" "AUDITOR writes record" (Send-Request "POST" "$api/records" $carol '{"text":"auditor write"}') "Read-only AUDITOR role attempting a write"
 

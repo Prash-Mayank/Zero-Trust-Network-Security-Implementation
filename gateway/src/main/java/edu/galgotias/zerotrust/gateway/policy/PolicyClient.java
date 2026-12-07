@@ -1,6 +1,8 @@
 package edu.galgotias.zerotrust.gateway.policy;
 
 import java.time.Duration;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -8,6 +10,8 @@ import reactor.core.publisher.Mono;
 
 @Component
 public class PolicyClient {
+
+    private static final Logger log = LoggerFactory.getLogger(PolicyClient.class);
 
     private final WebClient webClient;
     private final String internalKey;
@@ -28,6 +32,9 @@ public class PolicyClient {
                 .retrieve()
                 .bodyToMono(PolicyDecision.class)
                 .timeout(Duration.ofSeconds(2))
-                .onErrorReturn(new PolicyDecision(false, "policy service unavailable"));
+                .onErrorResume(error -> {
+                    log.warn("policy decision failed, denying request: {}", error.toString());
+                    return Mono.just(new PolicyDecision(false, "policy service unavailable"));
+                });
     }
 }
