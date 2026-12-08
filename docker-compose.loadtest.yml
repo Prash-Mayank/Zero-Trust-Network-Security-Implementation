@@ -1,0 +1,18 @@
+services:
+  gateway:
+    environment:
+      GATEWAY_RATE_LIMIT_CAPACITY: "1000000"
+      GATEWAY_RATE_LIMIT_REFILL_PER_SECOND: "1000000"
+
+  baseline:
+    build: ./baseline
+    container_name: zt-baseline
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      KEYCLOAK_JWKS: http://keycloak:8080/realms/zerotrust/protocol/openid-connect/certs
+      JAVA_TOOL_OPTIONS: -Xmx256m
+    ports:
+      - "8090:8090"
+    networks:
+      - edge-net
+      - app-net

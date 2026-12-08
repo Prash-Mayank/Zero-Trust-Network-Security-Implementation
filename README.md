@@ -33,11 +33,12 @@ evaluation, not a production-ready security deployment.
 | Phase 5 | Containerized deployment and network isolation | Completed and verified |
 | Phase 6 | Baseline login-only implementation | Completed and tested (7 tests) |
 | Phase 7 | Security attack simulations against baseline and Zero Trust implementations | Completed: 12 attacks executed against both; results recorded |
-| Phase 8 | Load testing and performance evaluation | Planned |
+| Phase 8 | Load testing and performance evaluation | Completed: 5 runs per test and target recorded |
 
-Phase 8 remains future work. Its results must be recorded only after
-implementation and testing. The Phase 7 results come from one recorded
-campaign run; section 13 explains what they do and do not show.
+The Phase 7 results come from one recorded campaign run; section 13
+explains what they do and do not show. The Phase 8 results come from
+five runs per test and target; section 13A explains their variance and
+limits. The remaining work is the write-up (paper and reports).
 
 ## 3. Architecture and Technology Stack
 
@@ -141,7 +142,7 @@ Zero-Trust-Network-Security-Implementation/
 ├── service-3/                  # Additional resource service
 ├── baseline/                   # Phase 6 login-only baseline
 ├── attacks/                    # Phase 7 attack script, README and recorded results
-├── loadtests/                  # Phase 8 load tests (planned)
+├── loadtests/                  # Phase 8 k6 load tests and runner
 ├── docs/                       # Diagrams, logs and phase documentation
 └── research/                   # Project research material
 ```
@@ -838,6 +839,80 @@ Campaign file: `attacks/results/attacks-20261207-170223.csv`
     fails (the request is still denied, fail-closed). The recorded
     campaign above completed with these changes in place.
 
+## 13A. Phase 8 --- Load Testing
+
+Phase 8 compares the Zero Trust stack (Gateway, Policy Service,
+Service-1) with the login-only Baseline using k6.
+
+### Method
+
+- Endpoint: `GET /records` as user `alice`, 10 records pre-created.
+- `latency` test: 1 virtual user, 500 sequential requests.
+- `load` test: 20 virtual users for 60 s.
+- A 30 s warm-up runs before each measured phase; only the measured
+  phase is reported.
+- Rate limiting is raised to 1,000,000 through
+  `docker-compose.loadtest.yml` so that it does not mask the policy
+  cost.
+- 5 runs per test and target, with the order of the targets alternating
+  between runs. Runs 1-2 and runs 3-5 were executed in two sessions
+  because the laptop shut down mid-campaign; containers were restarted
+  in between.
+
+### Run
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.loadtest.yml up -d --build
+powershell -ExecutionPolicy Bypass -File loadtests\run-loadtests.ps1
+```
+
+### Recorded results (5 runs per test and target)
+
+Median is the primary figure because single runs include cold-start and
+run-order outliers; mean and standard deviation are shown for reference.
+
+| Test | Target | Median avg ms | Median p95 ms | Range of avg ms | Mean avg ms (SD) | Mean p95 ms (SD) |
+|---|---|---|---|---|---|---|
+| latency (1 user) | Baseline | 2.28 | 2.97 | 1.73--5.66 | 2.84 (1.59) | 5.64 (6.05) |
+| latency (1 user) | Zero Trust | 10.16 | 15.24 | 7.46--16.22 | 11.22 (3.43) | 17.83 (7.25) |
+| load (20 users) | Baseline | 14.10 | 30.45 | 13.28--26.69 | 18.01 (6.21) | 41.97 (18.47) |
+| load (20 users) | Zero Trust | 106.10 | 218.36 | 66.48--117.67 | 101.32 (20.22) | 222.23 (70.49) |
+
+Load test throughput (60 s, 20 users): the median number of completed
+requests was 84,210 for the Baseline and 11,288 for Zero Trust (about
+1,400 and 190 requests per second). Mean throughput was 1163 (SD 413.8)
+and 205.5 (SD 53.6) requests per second.
+
+All measured requests returned 200 (0.00% failed) in every run.
+
+Per-run raw values are in `loadtests/results/*-run*.json`; aggregated
+values are in the `runs-*.csv` and `summary-*.csv` files there.
+
+### Interpretation and limitations
+
+- Zero Trust adds measurable latency. For one user the mean rises by
+  about 8 ms; under 20 concurrent users the mean rises by about 83 ms
+  and throughput is several times lower.
+- Each Zero Trust request needs a policy decision (an extra HTTP call
+  and a database lookup) plus a second JWT validation in Service-1. This
+  is the likely cause of the overhead; it was not profiled.
+- Variance is large. Baseline latency run 3 (5.66 ms) was the first run
+  after a restart and is a cold-start outlier. Zero Trust load run 5
+  (66 ms, 18,004 requests) differs from runs 1-4 (104--118 ms). The
+  Baseline load runs 1-2 (22--27 ms) came from the first session and
+  runs 3-5 (13--14 ms) from the second. Treat the overhead as a range
+  (from a few times to about ten times the baseline on this setup), not
+  a precise percentage. The percentages printed by the runner are
+  computed from means and should not be quoted.
+- Everything ran on one laptop with all containers and the load
+  generator sharing the same CPU. Absolute numbers will differ on
+  dedicated hardware.
+- The Baseline is intentionally minimal and has no policy call, so the
+  comparison is an upper bound on the cost of the added controls.
+- The first Zero Trust request after a cold start can exceed the 2 s
+  policy timeout and be denied (fail-closed). The runner's warm-up and
+  readiness retry work around this; it is a documented limitation.
+
 ## 14. Automated Test Results
 
 The following Maven test suites were executed successfully:
@@ -928,6 +1003,7 @@ The project uses Git for source control and milestone tracking.
 | Phase 5 --- Containerized deployment and network isolation | `9d36326` | `phase-5-done` | Pushed |
 | Phase 6 and 7 --- Baseline, attack simulations and results | `cadb66d` | included in `phase-7-done` | Pushed |
 | Merge with remote README update | `0d9e68d` | `phase-7-done` | Pushed |
+| Phase 8 --- Load testing and results | see `git log` | `phase-8-done` | Pushed after the Phase 8 commit |
 
 The tag `phase-7-done` points to merge commit `0d9e68d`, which includes
 `cadb66d`. Later commits, including README updates, may exist after
